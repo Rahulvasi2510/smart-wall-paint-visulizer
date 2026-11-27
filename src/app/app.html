@@ -1,0 +1,213 @@
+<div class="app-shell">
+  <header class="topbar">
+    <a class="brand" href="#" (click)="$event.preventDefault(); activePage = 'studio'">
+      <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+      <span>hue<span class="brand-light">house</span></span>
+    </a>
+    <nav class="main-nav" aria-label="Main navigation">
+      <button [class.active]="activePage === 'studio'" (click)="activePage = 'studio'">Studio</button>
+      <button [class.active]="activePage === 'saved'" (click)="activePage = 'saved'">
+        My designs <span class="nav-count">{{ savedCount }}</span>
+      </button>
+      @if (isAdmin) { <button [class.active]="activePage === 'admin'" (click)="openAdmin()">Palette manager</button> }
+    </nav>
+    @if (currentUser) {
+      <button class="account-chip" (click)="signOut()" [attr.aria-label]="'Sign out ' + currentUser.name">
+        <span class="avatar">{{ currentUser.name.charAt(0).toUpperCase() }}</span><span class="account-name">{{ currentUser.name }} · Sign out</span>
+      </button>
+    } @else {
+      <button class="sign-in-button" (click)="activePage = 'account'">Sign in <span aria-hidden="true">↗</span></button>
+    }
+  </header>
+
+  <main>
+    @if (activePage === 'studio') {
+      <section class="workspace">
+        <div class="workspace-heading">
+          <div>
+            <p class="eyebrow">YOUR SPACE, YOUR SHADE</p>
+            <h1>Make room for <em>new ideas.</em></h1>
+            <p class="subheading">A little color can change everything. Try it on for size.</p>
+          </div>
+          <div class="heading-actions">
+            <label class="button button-outline upload-button">
+              <span aria-hidden="true">＋</span> Upload a room
+              <input type="file" accept="image/jpeg,image/png,image/webp" (change)="onImageSelected($event)">
+            </label>
+            <button class="button button-dark" (click)="saveDesign()">Save design <span aria-hidden="true">↗</span></button>
+          </div>
+        </div>
+
+        <div class="editor-layout">
+          <section class="canvas-card" aria-label="Room paint editor">
+            <div class="canvas-toolbar">
+              <div class="room-name">
+                <span class="live-dot"></span>
+                <span>{{ roomTitle }}</span>
+              </div>
+              <div class="canvas-tools">
+                <button class="icon-button" [disabled]="!canUndo" (click)="undo()" aria-label="Undo last brush stroke" title="Undo">↶</button>
+                <button class="icon-button" (click)="clearSelection()" aria-label="Clear wall selection" title="Clear selection">⌫</button>
+                <span class="toolbar-divider"></span>
+                <button class="icon-button download-button" (click)="downloadDesign()" aria-label="Download design" title="Download PNG">↓</button>
+              </div>
+            </div>
+            <div class="canvas-stage">
+              <canvas #paintCanvas
+                (pointerdown)="onPointerDown($event)"
+                (pointermove)="onPointerMove($event)"
+                (pointerup)="onPointerUp()"
+                (pointercancel)="onPointerUp()"
+                (lostpointercapture)="onPointerUp()"
+                [class.eraser-cursor]="activeTool === 'eraser'"
+                aria-label="Room photo. Click and drag to select the wall areas to paint.">
+              </canvas>
+              @if (!isAfter) { <span class="comparison-tag">BEFORE</span> }
+              @else { <span class="comparison-tag after-tag">PREVIEW</span> }
+              <button class="compare-button" (click)="togglePreview()">
+                <span aria-hidden="true">◐</span> {{ isAfter ? 'See original' : 'See preview' }}
+              </button>
+            </div>
+            <div class="canvas-footer">
+              <span><span class="tip-icon">✳</span> Brush over a wall to add color. Use the eraser to refine.</span>
+              <span class="image-format">JPG · PNG · WEBP</span>
+            </div>
+          </section>
+
+          <aside class="control-panel">
+            <div class="panel-topline">
+              <span class="step-number">01</span>
+              <span>THE COLOR STORY</span>
+              <span class="step-line"></span>
+            </div>
+            <div class="selected-color">
+              <span class="selected-swatch" [style.background]="selectedColor.hex"></span>
+              <div>
+                <h2>{{ selectedColor.name }}</h2>
+                <p>{{ selectedColor.hex }} <span class="color-separator">·</span> {{ selectedColor.family }}</p>
+              </div>
+            </div>
+
+            <div class="palette-heading">
+              <h3>Find your shade</h3>
+              <button class="text-button" (click)="openAdmin()">Manage palette <span aria-hidden="true">↗</span></button>
+            </div>
+            <div class="swatch-grid" role="list" aria-label="Paint colors">
+              @for (color of adminColors; track color.id) {
+                <button class="swatch-button" role="listitem" [class.chosen]="selectedColor.id === color.id"
+                  [style.background]="color.hex" [attr.aria-label]="color.name + ' ' + color.hex"
+                  [attr.aria-pressed]="selectedColor.id === color.id" (click)="selectColor(color)">
+                  @if (selectedColor.id === color.id) { <span class="swatch-check">✓</span> }
+                </button>
+              }
+            </div>
+
+            <div class="panel-divider"></div>
+            <div class="tool-section">
+              <div class="section-title-row"><h3>Wall selection</h3><span class="step-label">01 / 02</span></div>
+              <div class="tool-buttons">
+                <button class="tool-button" [class.selected]="activeTool === 'brush'" (click)="selectTool('brush')">
+                  <span class="tool-icon brush-icon">◉</span><span>Brush</span>
+                </button>
+                <button class="tool-button" [class.selected]="activeTool === 'eraser'" (click)="selectTool('eraser')">
+                  <span class="tool-icon eraser-icon">◩</span><span>Eraser</span>
+                </button>
+              </div>
+              <label class="range-control">
+                <span><span>Brush size</span><b>{{ brushSize }} px</b></span>
+                <input type="range" min="12" max="120" step="2" [(ngModel)]="brushSize">
+              </label>
+            </div>
+
+            <div class="tool-section opacity-section">
+              <div class="section-title-row"><h3>Color intensity</h3><span class="step-label">{{ opacity }}%</span></div>
+              <label class="range-control">
+                <span class="sr-only">Color intensity</span>
+                <input type="range" min="10" max="100" step="1" [(ngModel)]="opacity" (input)="onOpacityChange()">
+                <span class="range-ends"><span>Subtle</span><span>Full color</span></span>
+              </label>
+            </div>
+            <p class="disclaimer"><span aria-hidden="true">ⓘ</span> Preview colors may vary with your screen and room lighting.</p>
+          </aside>
+        </div>
+        @if (statusMessage) { <p class="status-message" role="status">{{ statusMessage }}</p> }
+      </section>
+    } @else if (activePage === 'saved') {
+      <section class="collection-page">
+        <p class="eyebrow">THE GOOD IDEAS</p>
+        <div class="collection-heading">
+          <div><h1>Your saved <em>spaces.</em></h1><p class="subheading">All the looks you loved, gathered in one place.</p></div>
+          <button class="button button-dark" (click)="activePage = 'studio'">＋ New design</button>
+        </div>
+        @if (savedDesigns.length) {
+          <div class="design-grid">
+            @for (design of savedDesigns; track design.id) {
+              <article class="design-card">
+                <button class="design-image" (click)="openDesign(design)" [attr.aria-label]="'Open ' + design.name">
+                  <img [src]="design.image" [alt]="'Paint preview for ' + design.name">
+                  <span class="open-overlay">Open in studio ↗</span>
+                </button>
+                <div class="design-info">
+                  <div><h2>{{ design.name }}</h2><p>{{ design.color.name }} <span>·</span> {{ design.color.hex }}</p></div>
+                  <button class="delete-button" (click)="deleteDesign(design.id)" [attr.aria-label]="'Delete ' + design.name">×</button>
+                </div>
+              </article>
+            }
+          </div>
+        } @else {
+          <div class="empty-state"><span class="empty-art">✳</span><h2>A blank canvas, for now.</h2><p>Save your first room preview and it’ll show up here.</p><button class="button button-dark" (click)="activePage = 'studio'">Start designing</button></div>
+        }
+      </section>
+    } @else if (activePage === 'account') {
+      <section class="account-page">
+        <div class="account-card">
+          <a class="account-brand" href="#" (click)="$event.preventDefault(); activePage = 'studio'">huehouse</a>
+          <p class="eyebrow">{{ authMode === 'login' ? 'WELCOME BACK' : 'MAKE YOURSELF AT HOME' }}</p>
+          <h1>{{ authMode === 'login' ? 'Sign in to your' : 'Create your' }} <em>huehouse.</em></h1>
+          <p class="account-subtitle">Save your room ideas and pick up right where you left off.</p>
+          <form class="account-form" (ngSubmit)="authenticate()">
+            @if (authMode === 'register') {
+              <label>Your name<input name="accountName" [(ngModel)]="accountName" autocomplete="name" placeholder="How should we call you?" required></label>
+            }
+            <label>Email address<input name="accountEmail" [(ngModel)]="accountEmail" type="email" autocomplete="email" placeholder="you@example.com" required></label>
+            <label>Password<input name="accountPassword" [(ngModel)]="accountPassword" type="password" [attr.autocomplete]="authMode === 'login' ? 'current-password' : 'new-password'" minlength="8" placeholder="At least 8 characters" required></label>
+            <p class="auth-error" role="alert">{{ authMessage }}</p>
+            <button class="button button-dark account-submit" type="submit">{{ authMode === 'login' ? 'Sign in' : 'Create account' }} <span aria-hidden="true">↗</span></button>
+          </form>
+          <p class="account-switch">
+            {{ authMode === 'login' ? 'New to huehouse?' : 'Already have an account?' }}
+            <button class="text-button" (click)="authMode = authMode === 'login' ? 'register' : 'login'; authMessage = ''">
+              {{ authMode === 'login' ? 'Create an account' : 'Sign in' }}
+            </button>
+          </p>
+          <button class="back-to-studio" (click)="activePage = 'studio'">← Keep exploring without an account</button>
+        </div>
+      </section>
+    } @else {
+      <section class="collection-page admin-page">
+        <p class="eyebrow">A LITTLE HOUSEKEEPING</p>
+        <div class="collection-heading">
+          <div><h1>Color <em>library.</em></h1><p class="subheading">Curate the shades available in your studio.</p></div>
+          <button class="button button-outline" (click)="activePage = 'studio'">← Back to studio</button>
+        </div>
+        <form class="add-color-form" (ngSubmit)="addColor()">
+          <label>Color name<input name="colorName" [(ngModel)]="newColorName" placeholder="e.g. Morning moss" required></label>
+          <label>HEX code<input name="colorHex" [(ngModel)]="newColorHex" type="color" aria-label="Choose a color"></label>
+          <button class="button button-dark" type="submit">Add to palette +</button>
+        </form>
+        <div class="admin-color-list">
+          @for (color of adminColors; track color.id) {
+            <div class="admin-color-row">
+              <span class="admin-swatch" [style.background]="color.hex"></span>
+              <div class="admin-color-name"><strong>{{ color.name }}</strong><span>{{ color.family }}</span></div>
+              <code>{{ color.hex }}</code>
+              <button class="delete-button" (click)="removeColor(color.id)" [attr.aria-label]="'Remove ' + color.name">×</button>
+            </div>
+          }
+        </div>
+        @if (statusMessage) { <p class="status-message" role="status">{{ statusMessage }}</p> }
+      </section>
+    }
+  </main>
+  <footer class="site-footer"><span>huehouse <span class="footer-divider">/</span> A fresh take on finding your color.</span><span>Made for the spaces we call home.</span></footer>
+</div>
